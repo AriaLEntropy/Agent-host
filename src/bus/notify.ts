@@ -6,6 +6,7 @@
  * 需要的前后信息都在任务本身与上一份值里，所以这里是纯函数，能直接测。
  */
 import type { BusNotify, BusPendingRequest, BusTask } from "./store.js";
+import { plainPreview } from "./plain-preview.js";
 
 /**
  * 正文长度上限（码点）。
@@ -56,10 +57,10 @@ export function notifyForTaskChange(
   if (previous.status === next.status) return null;
   if (!ACTIVE_STATUSES.has(previous.status)) return null;
   if (next.status === "completed") {
-    return build(next, "TASK_DONE", agentName, firstSentence(next.lastMessage) ?? "任务已完成");
+    return build(next, "TASK_DONE", agentName, firstSentence(plainPreview(next.lastMessage ?? "")) ?? "任务已完成");
   }
   if (next.status === "failed") {
-    return build(next, "TASK_FAILED", agentName, firstSentence(next.lastMessage) ?? "任务失败");
+    return build(next, "TASK_FAILED", agentName, firstSentence(plainPreview(next.lastMessage ?? "")) ?? "任务失败");
   }
   return null;
 }
@@ -74,8 +75,8 @@ function build(
   return {
     taskId: task.id,
     category,
-    title: `${notifySubject(task)} ${CATEGORY_LABELS[category]}`,
-    body,
+    title: plainPreview(`${notifySubject(task)} ${CATEGORY_LABELS[category]}`),
+    body: plainPreview(body, NOTIFY_BODY_LIMIT),
     agentName,
     ...extra,
   };

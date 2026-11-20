@@ -41,6 +41,30 @@ describe("notifyForTaskChange", () => {
     assert.equal(notify?.taskId, "codex:thread-1");
   });
 
+  test("a completed body is flattened before it becomes a notification", () => {
+    const next = task({
+      status: "completed",
+      title: "修登录页",
+      lastMessage: "# Sample Section\n\nThis is a **bold** word and `npm install`.\n\n```js\nconsole.log(1)\n```",
+    });
+    const notify = notifyForTaskChange(task(), next, "工作台");
+    assert.equal(notify?.category, "TASK_DONE");
+    assert.equal(notify?.body.includes("#"), false);
+    assert.equal(notify?.body.includes("**"), false);
+    assert.equal(notify?.body.includes("```"), false);
+    assert.equal(notify?.body.startsWith("Sample Section"), true);
+  });
+
+  test("a task title with markdown is flattened too", () => {
+    const next = task({
+      status: "completed",
+      title: "修 **登录页**",
+      lastMessage: "好了",
+    });
+    const notify = notifyForTaskChange(task(), next, "工作台");
+    assert.equal(notify?.title, "修 登录页 已完成");
+  });
+
   test("the same pending request is not announced twice", () => {
     const withRequest = task({
       status: "waitingApproval",
