@@ -260,13 +260,14 @@ export class AcpProcess {
   private stderrTail = "";
   readonly capabilities = { loadSession: false, resume: false, image: false, listSessions: false };
   alive = false;
+  private expectedExit = false;
 
   constructor(
     private readonly executable: string,
     private readonly args: string[],
     private readonly extraEnv: Record<string, string>,
     private readonly onLineEvent: (message: Record<string, unknown>) => void,
-    private readonly onExit: () => void,
+    private readonly onExit: (detail: string, expected: boolean) => void,
     private readonly idleMs: number,
   ) {}
 
@@ -295,7 +296,7 @@ export class AcpProcess {
       this.alive = false;
       const detail = this.stderrTail.trim();
       this.failAll(new AcpRejected(detail ? `agent exited: ${detail}` : "agent exited"));
-      this.onExit();
+      this.onExit(detail, this.expectedExit);
     });
     const result = (await this.call(
       "initialize",
@@ -367,6 +368,7 @@ export class AcpProcess {
 
   kill() {
     clearTimeout(this.idleTimer);
+    this.expectedExit = true;
     this.alive = false;
     const child = this.child;
     if (!child || child.killed) return;
@@ -1513,6 +1515,7 @@ export function executeCommand(command: Record<string, unknown>): Promise<BusCom
   if (kind === "restartConnector") {
     return restartConnector(id, record(command.restartConnector)).catch((error) => fail(messageOf(error)));
   }
+  if (kind === "probeAgents") return probeAgents(id);
   return Promise.resolve(fail("no connector is available"));
 }
 
@@ -2632,6 +2635,19 @@ function builtinConnector(spec: AgentSpec): TaskConnector {
         models: hooks.models,
         setModels: hooks.setModels,
         broadcastSnapshot: hooks.broadcastSnapshot,
+        statusObserver: (status) => {
+          if (status.phase === "ready") {
+            spec.status = "ok";
+            spec.lastError = undefined;
+          } else if (status.phase === "restarting") {
+            spec.status = "degraded";
+            if (status.detail) spec.lastError = status.detail.slice(0, 200);
+          } else if (status.phase === "stopped" && status.detail) {
+            spec.status = "error";
+            spec.lastError = status.detail.slice(0, 200);
+          }
+          busStore.setAgents(specs.map(listed), true);
+        },
       });
       // Codex 的 app-server 与事件订阅要显式启动（上游 App 装配时调用 start()）。
       // 不启动的话 thread/start、转审批、删除都只会得到 notRunning。
@@ -2935,7 +2951,11 @@ async function ensureProcess(spec: AgentSpec) {
     spec.args,
     spec.env,
     (message) => onAgentMessage(spec, message),
-    () => failOpenTasks(spec),
+    (detail, expected) => {
+      if (processes.get(key) === process) processes.delete(key);
+      failOpenTasks(spec);
+      if (!expected) markAgentExit(spec, key, epoch, detail);
+    },
     idleMs,
   );
   startingProcesses.set(key, process);
@@ -2961,6 +2981,7 @@ async function ensureProcess(spec: AgentSpec) {
     throw new AcpRejected("connector was reset");
   }
   processes.set(key, process);
+  markAgentReady(spec);
   return process;
 }
 
@@ -3211,6 +3232,67 @@ function withoutPending(task: BusTask): BusTask {
   const next = { ...task };
   delete next.pendingRequest;
   return next;
+}
+
+let lastAgentProbeAt = 0;
+
+/**
+ * 手机打开 Agent 选择/管理面板时的一次只读探测：只查可执行文件和已存在的 ACP 进程，
+ * 不为了探测去启动任何进程；3 秒内合并多台手机的请求。
+ */
+async function probeAgents(commandId: string): Promise<BusCommandResult> {
+  const now = Date.now();
+  if (now - lastAgentProbeAt < 3_000) return done(commandId, true);
+  lastAgentProbeAt = now;
+  let changed = false;
+  for (const spec of specs) {
+    if (!spec.enabled || !spec.executable) continue;
+    let exists = true;
+    try {
+      statSync(spec.executable);
+    } catch {
+      exists = false;
+    }
+    if (!exists && spec.available) {
+      spec.available = false;
+      spec.status = "error";
+      spec.lastError = "找不到可执行文件";
+      changed = true;
+    } else if (exists && !spec.available) {
+      spec.available = true;
+      if (spec.status === "error" && spec.lastError === "找不到可执行文件") {
+        spec.status = "ok";
+        spec.lastError = undefined;
+      }
+      changed = true;
+    }
+    if (spec.kind === "acp") {
+      const process = processes.get(processKey(spec));
+      if (process && !process.alive && spec.status !== "error") {
+        spec.status = "error";
+        spec.lastError = "agent 进程已退出";
+        changed = true;
+      }
+    }
+  }
+  if (changed) busStore.setAgents(specs.map(listed), true);
+  return done(commandId, true);
+}
+
+/** ACP 进程成功起来：清掉上一次进程退出的错误。 */
+function markAgentReady(spec: AgentSpec) {
+  if (spec.status === "ok" && !spec.lastError) return;
+  spec.status = "ok";
+  spec.lastError = undefined;
+  busStore.setAgents(specs.map(listed), true);
+}
+
+/** ACP 进程非预期退出：只改 Agent 状态，任务由 failOpenTasks 收尾。 */
+function markAgentExit(spec: AgentSpec, key: string, epoch: number, detail: string) {
+  if ((processEpochs.get(key) ?? 0) !== epoch) return;
+  spec.status = "error";
+  spec.lastError = (detail || "agent exited").slice(0, 200);
+  busStore.setAgents(specs.map(listed), true);
 }
 
 function listed(agent: AgentSpec): ListedAgent {
