@@ -107,6 +107,8 @@ export type BusTaskMessages = {
   messages: BusMessage[];
   hasMore: boolean;
   fetchedAt: string;
+  /** 由 store 单调分配；长轮询重放同一快照不会伪装成新记录 */
+  revision?: number;
 };
 
 /** ConnectorInfo.models：Agent 自己上报的可选模型（最多 24 个）。 */
@@ -485,6 +487,10 @@ export class TaskStore {
     const visibleProjects = this.projects.filter(
       (project) => !dismissals.hidesProject(project.agentId, project.path),
     );
+    const visibleTaskIds = new Set(visibleTasks.map((task) => task.id));
+    const recentMessages = [...this.messages.values()]
+      .filter((item) => visibleTaskIds.has(item.taskId))
+      .slice(-1);
     return {
       agents: [
         {
@@ -529,7 +535,7 @@ export class TaskStore {
       tasks: visibleTasks,
       projects: visibleProjects.slice(0, MAX_PROJECTS),
       recentResults: this.recentResults,
-      recentMessages: [],
+      recentMessages,
       seq: this.seq,
       generatedAt: now,
     };
@@ -683,9 +689,13 @@ export class TaskStore {
   }
 
   emitTaskMessages(taskMessages: BusTaskMessages) {
-    this.messages.set(taskMessages.taskId, taskMessages);
+    const revision = (this.messages.get(taskMessages.taskId)?.revision ?? 0) + 1;
+    const accepted = { ...taskMessages, revision };
+    // Map 的尾项就是最近更新的记录，长轮询快照只带这一项补偿遗漏的 WS 事件
+    this.messages.delete(taskMessages.taskId);
+    this.messages.set(taskMessages.taskId, accepted);
     this.schedulePersist();
-    this.publish({ kind: "taskMessages", taskMessages });
+    this.publish({ kind: "taskMessages", taskMessages: accepted });
   }
 
   emitSkillList(skillList: BusSkillList) {
