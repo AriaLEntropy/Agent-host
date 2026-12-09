@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { DEFAULT_UPDATE_MANIFEST_URL } from "./update/manifest.js";
 
 export type Config = {
   hostId?: string;
@@ -16,6 +17,8 @@ export type Config = {
   projectsRoot?: string;
   /** 关闭后不向上报 projectsRoot，手机不显示「新建项目」 */
   allowMobileNewProjects?: boolean;
+  /** FR-14.7.1：更新清单地址；留空则不做自动更新检查 */
+  updateManifestUrl?: string;
 };
 
 function defaultPath() {
@@ -46,11 +49,13 @@ export async function loadConfig(): Promise<Config> {
   // at a different Relay without rewriting the persisted pairing config.
   const envRelay = process.env.AGENT_HOST_RELAY?.trim();
   const envPublic = process.env.PUBLIC_RELAY_URL?.trim();
+  const envUpdate = process.env.AGENT_HOST_UPDATE_MANIFEST?.trim();
   return {
     ...base,
     ...saved,
     ...(envRelay ? { relay: envRelay } : {}),
     ...(envPublic ? { publicRelayUrl: envPublic } : {}),
+    ...(envUpdate ? { updateManifestUrl: envUpdate } : {}),
   };
 }
 
@@ -143,6 +148,8 @@ export function defaults(): Config {
       process.env.DSH_DEVICE_NAME ?? `${process.env.USER ?? "User"}'s Computer`,
     relay: process.env.AGENT_HOST_RELAY?.trim() ?? "",
     publicRelayUrl: process.env.PUBLIC_RELAY_URL?.trim(),
+    // FR-14.7.1：默认从 GitHub Releases 的固定资产名取清单；没有发布时会静默失败
+    updateManifestUrl: DEFAULT_UPDATE_MANIFEST_URL,
     dshPort: Number(process.env.DSH_PORT ?? 3080),
   };
 }

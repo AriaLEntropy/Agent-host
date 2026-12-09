@@ -50,6 +50,7 @@ export type SettingsInfo = {
   version: string;
   projectsRoot: string;
   allowMobileNewProjects: boolean;
+  updateManifestUrl: string;
   agents: PanelAgent[];
   manifestProblems: ManifestProblem[];
 };
@@ -161,6 +162,7 @@ export class HostController {
       version: PLUGIN_VERSION,
       projectsRoot: config?.projectsRoot ?? "",
       allowMobileNewProjects: config?.allowMobileNewProjects !== false,
+      updateManifestUrl: config?.updateManifestUrl ?? "",
       agents: panelView(this.status()).agents,
       manifestProblems: localManifestProblems(),
     };

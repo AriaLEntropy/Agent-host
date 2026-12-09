@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { connectorSettingsPath } from "../connectors/settings-store.js";
 import { defaultLogDirectory, exportDiagnostics } from "../platform/log.js";
 import { hostDataDir } from "../config.js";
+import type { UpdateStatus } from "../update/check.js";
 import type { HostController, SettingsInfo } from "./host-controller.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -14,6 +15,7 @@ type SettingsView = SettingsInfo & {
   theme: "light" | "dark";
   startupEnabled: boolean;
   startupSupported: boolean;
+  update: UpdateStatus;
 };
 
 /**
@@ -30,6 +32,8 @@ export class SettingsWindow {
     private readonly actions: {
       showAgentError: (agentId: string) => Promise<void>;
       repair: () => void;
+      checkUpdate: () => Promise<UpdateStatus>;
+      updateStatus: () => UpdateStatus;
     },
   ) {
     this.registerIpc();
@@ -104,6 +108,7 @@ export class SettingsWindow {
       theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
       startupEnabled: app.getLoginItemSettings().openAtLogin,
       startupSupported: process.platform === "win32" || process.platform === "darwin",
+      update: this.actions.updateStatus(),
     };
     win.webContents.send("settings:view", view);
   }
@@ -237,6 +242,12 @@ export class SettingsWindow {
       app.setLoginItemSettings({ openAtLogin: enabled });
       this.push();
       return { ok: true };
+    });
+    ipcMain.handle("settings:check-update", async (event) => {
+      if (!fromWindow(event)) return { ok: false, error: "窗口已关闭" };
+      const status = await this.actions.checkUpdate();
+      this.push();
+      return status;
     });
     ipcMain.on("settings:open-logs", (event) => {
       if (fromWindow(event)) void shell.openPath(defaultLogDirectory());

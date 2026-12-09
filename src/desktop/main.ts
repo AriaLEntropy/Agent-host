@@ -3,6 +3,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, hostDataDir } from "../config.js";
+import { checkForUpdate, type UpdateStatus } from "../update/check.js";
 import { HostController, type HostStatus } from "./host-controller.js";
 import { PairingWindow } from "./pairing-window.js";
 import { SettingsWindow } from "./settings-window.js";
@@ -20,6 +21,7 @@ let pairingWindow: PairingWindow | undefined;
 let settingsWindow: SettingsWindow | undefined;
 let shuttingDown = false;
 let currentIconName = "";
+let updateStatus: UpdateStatus = { status: "idle" };
 
 function iconFor(status: HostStatus) {
   return nativeImage.createFromPath(join(iconDir, trayIconName(status)));
@@ -68,6 +70,40 @@ async function showAgentError(agentId: string, detail?: string): Promise<void> {
 
 function togglePanel(): void {
   panel?.toggle(tray?.getBounds());
+}
+
+async function runUpdateCheck(): Promise<UpdateStatus> {
+  const manifestUrl = controller?.configSnapshot()?.updateManifestUrl?.trim() ?? "";
+  if (!manifestUrl) {
+    updateStatus = { status: "error", error: "未配置更新地址" };
+    return updateStatus;
+  }
+  updateStatus = { status: "checking" };
+  try {
+    const result = await checkForUpdate({
+      manifestUrl,
+      currentVersion: app.getVersion(),
+      platformKey: `${process.platform}-${process.arch}`,
+    });
+    updateStatus = result.available
+      ? { status: "available", version: result.manifest?.version, ...(result.notes ? { notes: result.notes } : {}) }
+      : { status: "latest" };
+  } catch (error) {
+    updateStatus = { status: "error", error: error instanceof Error ? error.message : String(error) };
+  }
+  return updateStatus;
+}
+
+function scheduleUpdateChecks(): void {
+  if (!app.isPackaged) return;
+  const timer = setTimeout(() => {
+    void runUpdateCheck();
+  }, 10_000);
+  timer.unref?.();
+  const daily = setInterval(() => {
+    void runUpdateCheck();
+  }, 24 * 60 * 60 * 1000);
+  daily.unref?.();
 }
 
 async function applyStartupDefault(): Promise<void> {
@@ -137,6 +173,8 @@ async function bootstrap(): Promise<void> {
         pairingWindow?.open("auto");
       }
     },
+    checkUpdate: runUpdateCheck,
+    updateStatus: () => updateStatus,
   });
   panel = new TrayPanel({
     status: () => host.status(),
@@ -185,6 +223,7 @@ async function bootstrap(): Promise<void> {
   tray.on("right-click", togglePanel);
   host.subscribe(renderTray);
   renderTray(status);
+  scheduleUpdateChecks();
 }
 
 app.whenReady().then(bootstrap).catch((error) => {
