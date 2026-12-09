@@ -33,6 +33,7 @@ export class SettingsWindow {
       showAgentError: (agentId: string) => Promise<void>;
       repair: () => void;
       checkUpdate: () => Promise<UpdateStatus>;
+      applyUpdate: () => Promise<{ ok: boolean; error?: string }>;
       updateStatus: () => UpdateStatus;
     },
   ) {
@@ -248,6 +249,12 @@ export class SettingsWindow {
       const status = await this.actions.checkUpdate();
       this.push();
       return status;
+    });
+    ipcMain.handle("settings:apply-update", async (event) => {
+      if (!fromWindow(event)) return { ok: false, error: "窗口已关闭" };
+      const result = await this.actions.applyUpdate();
+      this.push();
+      return result;
     });
     ipcMain.on("settings:open-logs", (event) => {
       if (fromWindow(event)) void shell.openPath(defaultLogDirectory());

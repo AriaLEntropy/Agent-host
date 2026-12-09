@@ -215,19 +215,30 @@
     const update = view.update || { status: "idle" };
     if (update.status === "checking") return "正在检查…";
     if (update.status === "available") return "发现新版本 " + update.version;
+    if (update.status === "downloading") return "正在下载并校验 " + update.version + "…";
+    if (update.status === "ready") return update.version + " 已下载，等待重启";
     if (update.status === "latest") return "已是最新版本";
     if (update.status === "error") return "检查失败：" + update.error;
     return view.updateManifestUrl ? "启动后自动检查" : "未配置更新地址";
   }
 
+  function updateAction() {
+    const update = view.update || { status: "idle" };
+    if (update.status === "available") return { id: "update", label: "下载并更新", disabled: false };
+    if (update.status === "ready") return { id: "update", label: "重启更新", disabled: false };
+    if (update.status === "downloading") return { id: "update", label: "下载中…", disabled: true };
+    if (update.status === "checking") return { id: "check-update", label: "检查中…", disabled: true };
+    return { id: "check-update", label: "检查更新", disabled: false };
+  }
+
   function sectionGeneral() {
-    const busy = view.update && view.update.status === "checking";
+    const action = updateAction();
     return '<div class="s-h">通用</div>' +
       '<div class="s-sub">开机启动在 Windows 走启动项，macOS 走登录项；Linux 暂不支持。</div>' +
       '<div class="setrow"><span class="k"><b>开机启动</b><span>' + (view.startupSupported ? "登录后自动启动 AgentBus 并连接 Relay" : "当前平台暂不支持注册启动项") + '</span></span>' +
         '<span class="sw ' + (view.startupEnabled ? "on" : "") + (view.startupSupported ? "" : " dis") + '" id="startup"></span></div>' +
       '<div class="setrow"><span class="k"><b>自动更新</b><span>' + esc(updateLabel()) + '</span></span>' +
-        '<button class="btn ' + (busy ? "busy" : "") + '" id="check-update" ' + (busy ? "disabled" : "") + '>' + (busy ? "检查中…" : "检查更新") + '</button></div>';
+        '<button class="btn ' + (action.disabled ? "busy" : "") + '" id="' + action.id + '" ' + (action.disabled ? "disabled" : "") + '>' + action.label + '</button></div>';
   }
 
   function sectionDiagnostics() {
@@ -364,6 +375,19 @@
       checkUpdate.disabled = true;
       checkUpdate.textContent = "检查中…";
       api.checkUpdate();
+    });
+    const update = document.getElementById("update");
+    if (update) update.addEventListener("click", () => {
+      update.disabled = true;
+      update.textContent = "处理中…";
+      api.applyUpdate().then((result) => {
+        if (result && !result.ok && result.error) {
+          const well = document.createElement("div");
+          well.className = "well";
+          well.textContent = result.error;
+          document.getElementById("body").appendChild(well);
+        }
+      });
     });
     const startup = document.getElementById("startup");
     if (startup) startup.addEventListener("click", () => {

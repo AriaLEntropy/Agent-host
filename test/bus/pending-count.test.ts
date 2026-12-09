@@ -45,3 +45,19 @@ test("pendingRequestCount only counts tasks waiting for approval or reply", () =
   store.upsertTask(task("a", false), false);
   assert.equal(store.pendingRequestCount(), 1);
 });
+
+test("activeTaskCount covers running, waitingApproval and waitingInput", () => {
+  const store = new TaskStore();
+  store.configureProjectDismissals(join(root, "removed-projects.json"));
+  store.upsertTask(task("running", false), false);
+  store.upsertTask(task("approval", true), false);
+  store.upsertTask(
+    {
+      ...task("input", false),
+      status: "waitingInput",
+    },
+    false,
+  );
+  store.upsertTask({ ...task("done", false), status: "completed" }, false);
+  assert.equal(store.activeTaskCount(), 3);
+});

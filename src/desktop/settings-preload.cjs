@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("agentbusSettings", {
   setAllowProjects: (allow) => ipcRenderer.invoke("settings:set-allow-projects", allow),
   setStartup: (enabled) => ipcRenderer.invoke("settings:set-startup", enabled),
   checkUpdate: () => ipcRenderer.invoke("settings:check-update"),
+  applyUpdate: () => ipcRenderer.invoke("settings:apply-update"),
   openLogs: () => ipcRenderer.send("settings:open-logs"),
   exportDiagnostics: () => ipcRenderer.invoke("settings:export-diagnostics"),
   copyDiagnostics: () => ipcRenderer.send("settings:copy-diagnostics"),

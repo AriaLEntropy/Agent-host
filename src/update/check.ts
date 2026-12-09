@@ -25,7 +25,7 @@ export type UpdateCheckResult = {
 };
 
 export type UpdateStatus = {
-  status: "idle" | "checking" | "available" | "latest" | "error";
+  status: "idle" | "checking" | "available" | "downloading" | "ready" | "latest" | "error";
   version?: string;
   notes?: string;
   error?: string;

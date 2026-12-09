@@ -478,6 +478,16 @@ export class TaskStore {
     ).length;
   }
 
+  /** 自动更新：有运行中 / 等审批 / 等回复的任务时推迟安装 */
+  activeTaskCount(): number {
+    return this.tasks.filter(
+      (task) =>
+        task.status === "running" ||
+        task.status === "waitingApproval" ||
+        task.status === "waitingInput",
+    ).length;
+  }
+
   snapshot(): Record<string, unknown> {
     const now = new Date().toISOString();
     // 协议 3.8：被移出的项目及其全部来源会话只从手机可见面消失，

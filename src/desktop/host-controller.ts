@@ -117,6 +117,10 @@ export class HostController {
     this.emit();
   }
 
+  activeTaskCount(): number {
+    return busStore.activeTaskCount();
+  }
+
   status(): HostStatus {
     return {
       connection: this.connectionState(),

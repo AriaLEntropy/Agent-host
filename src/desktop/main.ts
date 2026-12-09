@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, hostDataDir } from "../config.js";
 import { checkForUpdate, type UpdateStatus } from "../update/check.js";
+import { spawnApplyUpdate, stageUpdatePackage, type StagedUpdate } from "../update/installer.js";
+import type { UpdateAsset } from "../update/manifest.js";
 import { HostController, type HostStatus } from "./host-controller.js";
 import { PairingWindow } from "./pairing-window.js";
 import { SettingsWindow } from "./settings-window.js";
@@ -22,6 +24,8 @@ let settingsWindow: SettingsWindow | undefined;
 let shuttingDown = false;
 let currentIconName = "";
 let updateStatus: UpdateStatus = { status: "idle" };
+let availableUpdate: { version: string; asset: UpdateAsset } | undefined;
+let stagedUpdate: StagedUpdate | undefined;
 
 function iconFor(status: HostStatus) {
   return nativeImage.createFromPath(join(iconDir, trayIconName(status)));
@@ -85,13 +89,61 @@ async function runUpdateCheck(): Promise<UpdateStatus> {
       currentVersion: app.getVersion(),
       platformKey: `${process.platform}-${process.arch}`,
     });
-    updateStatus = result.available
-      ? { status: "available", version: result.manifest?.version, ...(result.notes ? { notes: result.notes } : {}) }
-      : { status: "latest" };
+    if (result.available && result.manifest && result.asset) {
+      if (availableUpdate?.version !== result.manifest.version) stagedUpdate = undefined;
+      availableUpdate = { version: result.manifest.version, asset: result.asset };
+      updateStatus = {
+        status: "available",
+        version: result.manifest.version,
+        ...(result.notes ? { notes: result.notes } : {}),
+      };
+    } else {
+      availableUpdate = undefined;
+      updateStatus = { status: "latest" };
+    }
   } catch (error) {
     updateStatus = { status: "error", error: error instanceof Error ? error.message : String(error) };
   }
   return updateStatus;
+}
+
+async function applyUpdate(): Promise<{ ok: boolean; error?: string }> {
+  if (!app.isPackaged) return { ok: false, error: "开发模式不执行更新" };
+  if (!availableUpdate) return { ok: false, error: "没有可用的更新" };
+  if (controller && controller.activeTaskCount() > 0) {
+    return { ok: false, error: "有任务正在运行，结束后再更新" };
+  }
+  const version = availableUpdate.version;
+  try {
+    if (!stagedUpdate) {
+      updateStatus = { status: "downloading", version };
+      stagedUpdate = await stageUpdatePackage({
+        asset: availableUpdate.asset,
+        version,
+        targetDir: dirname(app.getPath("exe")),
+        updatesDir: join(hostDataDir(), "updates"),
+      });
+      updateStatus = { status: "ready", version };
+    }
+    const { response } = await dialog.showMessageBox({
+      type: "question",
+      title: "更新已就绪",
+      message: `AgentBus ${version} 已下载并校验通过。现在重启完成更新？`,
+      detail: "重启时本机 Relay 会短暂断开，手机端会自动重连。",
+      buttons: ["稍后", "重启并更新"],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response !== 1) return { ok: true };
+    spawnApplyUpdate(stagedUpdate, process.pid);
+    setTimeout(() => app.quit(), 200).unref?.();
+    return { ok: true };
+  } catch (error) {
+    updateStatus = { status: "error", error: error instanceof Error ? error.message : String(error) };
+    stagedUpdate = undefined;
+    return { ok: false, error: updateStatus.error };
+  }
 }
 
 function scheduleUpdateChecks(): void {
@@ -174,6 +226,7 @@ async function bootstrap(): Promise<void> {
       }
     },
     checkUpdate: runUpdateCheck,
+    applyUpdate,
     updateStatus: () => updateStatus,
   });
   panel = new TrayPanel({
