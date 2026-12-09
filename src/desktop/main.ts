@@ -1,9 +1,12 @@
 import { app, clipboard, dialog, nativeImage, Tray } from "electron";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { configPath, hostDataDir } from "../config.js";
 import { HostController, type HostStatus } from "./host-controller.js";
 import { PairingWindow } from "./pairing-window.js";
 import { SettingsWindow } from "./settings-window.js";
+import { applyDefaultStartup } from "./startup-preference.js";
 import { TrayPanel } from "./panel-window.js";
 import { agentStateLabel, trayIconName, trayTooltip } from "./tray-menu.js";
 
@@ -67,6 +70,35 @@ function togglePanel(): void {
   panel?.toggle(tray?.getBounds());
 }
 
+async function applyStartupDefault(): Promise<void> {
+  // 开发态（electron .）不写系统登录项，避免把 electron.exe 注册成开机启动
+  if (!app.isPackaged) return;
+  const marker = join(hostDataDir(), "startup-initialized");
+  const markerExists = await access(marker).then(
+    () => true,
+    () => false,
+  );
+  // 升级前已经用过的实例：尊重系统里现有的登录项状态
+  const installedBefore = await access(configPath()).then(
+    () => true,
+    () => false,
+  );
+  const result = await applyDefaultStartup({
+    platform: process.platform,
+    markerExists,
+    installedBefore,
+    getEnabled: () => app.getLoginItemSettings().openAtLogin,
+    setEnabled: (enabled) => app.setLoginItemSettings({ openAtLogin: enabled }),
+    writeMarker: async () => {
+      await mkdir(dirname(marker), { recursive: true, mode: 0o700 });
+      await writeFile(marker, `${new Date().toISOString()}\n`, { mode: 0o600 });
+    },
+  });
+  if (result === "failed") {
+    console.warn("开机启动默认值写入失败，保持系统现状");
+  }
+}
+
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) {
     app.quit();
@@ -75,6 +107,10 @@ async function bootstrap(): Promise<void> {
   app.setName("AgentBus");
   app.setAppUserModelId("com.agentbus.host");
   app.dock?.hide();
+
+  await applyStartupDefault().catch((error: unknown) => {
+    console.warn("开机启动默认值处理失败", error);
+  });
 
   const host = new HostController();
   controller = host;
