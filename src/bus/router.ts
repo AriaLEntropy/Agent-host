@@ -3,6 +3,7 @@ import { ArtifactError, getArtifact, MAX_UPLOAD_BYTES, putUpload } from "./artif
 import { busStore, HostPlatform } from "./store.js";
 import { PLUGIN_VERSION } from "../tunnel/version.js";
 import type { Config } from "../config.js";
+import { getRelayOffer } from "./relay-offer.js";
 
 export const PROTOCOL_VERSION = "3.10";
 export const SNAPSHOT_LONG_POLL_MS = 25_000;
@@ -129,6 +130,19 @@ export async function routeBus(input: {
     } catch {
       return { status: 503, body: { error: "relay_unreachable" } };
     }
+  }
+  if (method === "GET" && pathname === "/bus/upgrade-offer") {
+    const offer = getRelayOffer();
+    if (!offer) return { status: 404, body: { error: "no_offer" } };
+    return {
+      status: 200,
+      body: {
+        relay: offer.relay,
+        code: offer.code,
+        agent: offer.agent,
+        pk: offer.pk,
+      },
+    };
   }
   if (method === "GET" && pathname === "/bus/snapshot") {
     const seq = busStore.currentSeq();

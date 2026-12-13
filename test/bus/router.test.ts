@@ -16,6 +16,7 @@ import {
 } from "../../src/bus/router.js";
 import { openBusWebSocket } from "../../src/bus/socket.js";
 import { busStore, MAX_TASKS, type BusProject, type BusTask } from "../../src/bus/store.js";
+import { setRelayOffer } from "../../src/bus/relay-offer.js";
 
 const agentId = "hV3nQ7pLxK2mR8sTfW4bZQ";
 
@@ -63,6 +64,36 @@ describe("bus routes", { concurrency: false }, () => {
       hostKind: "agent-host",
       forwardsDsh: false,
     });
+  });
+
+  test("GET /bus/upgrade-offer exposes the current relay offer only while valid", async () => {
+    resetBus();
+    setRelayOffer({
+      relay: "http://192.168.1.10:8787",
+      code: "123456",
+      agent: "agent_x",
+      pk: "p".repeat(43),
+      expiresAt: Date.now() + 60_000,
+    });
+    const offer = await routeBus({ method: "GET", path: "/bus/upgrade-offer", agentId });
+    assert.equal(offer.status, 200);
+    assert.equal(offer.body.code, "123456");
+    assert.equal(offer.body.agent, "agent_x");
+    assert.equal(offer.body.relay, "http://192.168.1.10:8787");
+
+    setRelayOffer({
+      relay: "http://192.168.1.10:8787",
+      code: "654321",
+      agent: "agent_x",
+      pk: "p".repeat(43),
+      expiresAt: Date.now() - 1,
+    });
+    const expired = await routeBus({ method: "GET", path: "/bus/upgrade-offer", agentId });
+    assert.equal(expired.status, 404);
+
+    setRelayOffer(undefined);
+    const missing = await routeBus({ method: "GET", path: "/bus/upgrade-offer", agentId });
+    assert.equal(missing.status, 404);
   });
 
   test("GET /bus/snapshot returns one empty computer", async () => {

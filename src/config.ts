@@ -19,6 +19,13 @@ export type Config = {
   allowMobileNewProjects?: boolean;
   /** FR-14.7.1：更新清单地址；留空则不做自动更新检查 */
   updateManifestUrl?: string;
+  /** 协议 3.x：在 Relay 注册得到的 agentId / token */
+  protocolAgentId?: string;
+  protocolAgentToken?: string;
+  /** 认领后由 hello 带回的组标识 */
+  protocolPairId?: string;
+  /** 组密钥 K（base64）；安全存储接口待接，先沿用现有 config 存储方式 */
+  protocolGroupKey?: string;
 };
 
 function defaultPath() {

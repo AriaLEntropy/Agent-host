@@ -5,7 +5,7 @@
  */
 import { Sealer } from "./relay-crypto.js";
 
-type DomainSnapshot = {
+export type DomainSnapshot = {
   agents?: Array<Record<string, unknown>>;
   tasks?: Array<Record<string, unknown>>;
   projects?: Array<Record<string, unknown>>;
@@ -16,18 +16,18 @@ type DomainSnapshot = {
 };
 
 export function sealSnapshot(
-  domain: DomainSnapshot,
+  domain: Record<string, unknown>,
   agentId: string,
   sealer: Sealer,
 ): Record<string, unknown> {
-  const agents = (domain.agents ?? []).map((agent) => ({
+  const agents = ((domain.agents as Array<Record<string, unknown>> | undefined) ?? []).map((agent) => ({
     agentId,
     online: Boolean(agent.online ?? true),
     lastSeenAt: String(agent.lastSeenAt ?? ""),
     sealed: sealer.seal(agent, `agent:${agentId}`),
   }));
 
-  const tasks = [...(domain.tasks ?? [])]
+  const tasks = [...((domain.tasks as Array<Record<string, unknown>> | undefined) ?? [])]
     .sort((left, right) =>
       String(right.updatedAt ?? "").localeCompare(String(left.updatedAt ?? "")),
     )
@@ -46,13 +46,13 @@ export function sealSnapshot(
     },
   ];
 
-  const recentResults = (domain.recentResults ?? []).map((result) => ({
+  const recentResults = ((domain.recentResults as Array<Record<string, unknown>> | undefined) ?? []).map((result) => ({
     commandId: String(result.commandId),
     finishedAt: String(result.finishedAt ?? ""),
     sealed: sealer.seal(result, `result:${String(result.commandId)}`),
   }));
 
-  const recentMessages = (domain.recentMessages ?? []).map((messages) => ({
+  const recentMessages = ((domain.recentMessages as Array<Record<string, unknown>> | undefined) ?? []).map((messages) => ({
     taskId: String(messages.taskId),
     agentId,
     fetchedAt: String(messages.fetchedAt ?? ""),

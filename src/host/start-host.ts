@@ -3,9 +3,13 @@ import {
   startArtifactMaintenance,
   stopArtifactMaintenance,
 } from "../bus/artifact-maintenance.js";
-import { loadCommandLog, setCommandLogPath } from "../bus/commands.js";
+import { acceptCommand, loadCommandLog, setCommandLogPath } from "../bus/commands.js";
 import { loadBusState } from "../bus/persistence.js";
 import { busStore, hostPlatform } from "../bus/store.js";
+import { createEphemeralKeyPair } from "../bus/relay-crypto.js";
+import { RelayLink } from "../bus/relay-link.js";
+import { setRelayOffer } from "../bus/relay-offer.js";
+import { registerWithRelay } from "../bus/relay-registration.js";
 import {
   applyHostSettings,
   flushConnectorSettings,
@@ -88,6 +92,8 @@ export type StartedHost = {
   config: Config;
   /** 未配对时没有 Relay 连接 */
   client?: RelayClient;
+  /** 阶段二协议连接；没有注册成功时为空 */
+  protocolLink?: RelayLink;
   stop: () => Promise<void>;
 };
 
@@ -100,12 +106,13 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
   const prepared = await prepareHost();
   // 桌面首次启动：未配对也别因为缺 PUBLIC_RELAY_URL 直接崩，托盘先显示「未配对」
   if (!prepared.hostToken && !options.pairIfMissing) {
-    return { config: prepared, stop: makeStop(undefined) };
+    return { config: prepared, stop: makeStop(undefined, undefined) };
   }
   let config = requireRelayConfig(prepared, "up");
   if (!options.skipRelayHealth) await checkRelayHealth(config);
 
   let client: RelayClient | undefined;
+  let protocolLink: RelayLink | undefined;
   if (!config.hostToken) {
     config = await pair(config);
   }
@@ -117,6 +124,12 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
       delete next.hostId;
       delete next.hostToken;
       delete next.e2eeMasterKey;
+      delete next.protocolAgentId;
+      delete next.protocolAgentToken;
+      delete next.protocolPairId;
+      delete next.protocolGroupKey;
+      protocolLink?.stop();
+      setRelayOffer(undefined);
       void saveConfig(next)
         .catch(() => undefined)
         .finally(() => {
@@ -130,10 +143,81 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
   await startConnectorWatcher();
   // 产物 7 天保留期要有真的执行者，否则磁盘只涨不消
   startArtifactMaintenance();
-  return { config, client, stop: makeStop(client) };
+  protocolLink = await startProtocolLink(config).catch((error) => {
+    createLogger("agent-host", "protocol").warning("protocol link unavailable", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  });
+  return { config, client, protocolLink, stop: makeStop(client, protocolLink) };
 }
 
-function makeStop(client: RelayClient | undefined): () => Promise<void> {
+async function startProtocolLink(config: Config): Promise<RelayLink | undefined> {
+  if (!config.hostToken) return undefined;
+  let current = config;
+  let groupKey = current.protocolGroupKey
+    ? Buffer.from(current.protocolGroupKey, "base64")
+    : undefined;
+  let ephemeral: { privateKey: import("node:crypto").KeyObject; publicKeyBase64url: string } | undefined;
+
+  if (!groupKey) {
+    const registration = await registerWithRelay({ relayUrl: current.relay });
+    current = {
+      ...current,
+      protocolAgentId: registration.agentId,
+      protocolAgentToken: registration.agentToken,
+    };
+    await saveConfig(current).catch(() => undefined);
+    ephemeral = createEphemeralKeyPair();
+    const expiresAt = Number.isNaN(Date.parse(registration.expiresAt))
+      ? Date.now() + 5 * 60_000
+      : Date.parse(registration.expiresAt);
+    setRelayOffer({
+      relay: current.publicRelayUrl?.trim() || current.relay,
+      code: registration.code,
+      agent: registration.agentId,
+      pk: ephemeral.publicKeyBase64url,
+      expiresAt,
+    });
+  }
+
+  const agentId = current.protocolAgentId;
+  const agentToken = current.protocolAgentToken;
+  if (!agentId || !agentToken) return undefined;
+
+  const link = new RelayLink({
+    relayUrl: current.relay,
+    agentId,
+    agentToken,
+    agentName: current.hostName,
+    ...(groupKey ? { groupKey } : {}),
+    ...(ephemeral ? { ephemeral } : {}),
+    snapshot: () => busStore.snapshot() as never,
+    acceptCommand,
+    subscribe: (listener) => busStore.subscribe(listener),
+    onGroupKey: async (key) => {
+      current = { ...current, protocolGroupKey: key.toString("base64") };
+      await saveConfig(current).catch(() => undefined);
+      setRelayOffer(undefined);
+    },
+    onRevoked: async () => {
+      const next = { ...current };
+      delete next.protocolAgentId;
+      delete next.protocolAgentToken;
+      delete next.protocolPairId;
+      delete next.protocolGroupKey;
+      await saveConfig(next).catch(() => undefined);
+      setRelayOffer(undefined);
+    },
+  });
+  link.start();
+  return link;
+}
+
+function makeStop(
+  client: RelayClient | undefined,
+  protocolLink: RelayLink | undefined,
+): () => Promise<void> {
   let stopping = false;
   return async () => {
     if (stopping) return;
@@ -145,6 +229,7 @@ function makeStop(client: RelayClient | undefined): () => Promise<void> {
       await busStore.flushPersistence();
       await shutdownLogging();
     } finally {
+      protocolLink?.stop();
       client?.stop();
     }
   };

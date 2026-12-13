@@ -18,7 +18,7 @@ export type RelayLinkStatus =
   | "revoked"
   | "stopped";
 
-type DomainSnapshot = Parameters<typeof sealSnapshot>[0];
+type DomainSnapshot = Record<string, unknown>;
 
 export type RelayCommandResult = {
   status: number;
