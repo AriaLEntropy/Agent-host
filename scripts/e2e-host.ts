@@ -90,7 +90,7 @@ async function main() {
       ...process.env,
       NODE_ENV: "test",
       PORT: String(port),
-      HOST: "127.0.0.1",
+      HOST: process.env.E2E_RELAY_HOST ?? "127.0.0.1",
       DATABASE_PATH: join(dataDir, "relay.sqlite"),
       JWT_SECRET: "e2e-secret",
       ALLOW_LEGACY_WEB_PROXY: "0",

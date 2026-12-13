@@ -185,13 +185,18 @@ export class RelayLink {
 
     socket.on("unexpected-response", (_request, response) => {
       const status = response.statusCode ?? 0;
+      this.socket = undefined;
+      this.clearTimers();
+      this.ready = false;
       if (status === 409) {
-        this.fixedRetryMs = 5000;
         this.setStatus("waiting-claim");
+        this.retryTimer = setTimeout(() => this.connect(), 5000);
+        this.retryTimer.unref?.();
       } else if (status === 412) {
         this.options.onUpgradeRequired?.();
+        this.retryTimer = setTimeout(() => this.connect(), 60_000);
+        this.retryTimer.unref?.();
       } else if (status === 401) {
-        this.fixedRetryMs = undefined;
         this.setStatus("revoked");
         void this.options.onRevoked?.();
       }
