@@ -148,14 +148,15 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
   await startConnectorWatcher();
   // 产物 7 天保留期要有真的执行者，否则磁盘只涨不消
   startArtifactMaintenance();
-  protocolLink = await startProtocolLink(config).catch((error) => {
-    createLogger("agent-host", "protocol").warning("protocol link unavailable", {
-      error: error instanceof Error ? error.message : String(error),
+  const startAndSchedule = async (): Promise<RelayLink | undefined> => {
+    const started = await startProtocolLink(config).catch((error) => {
+      createLogger("agent-host", "protocol").warning("protocol link unavailable", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
     });
-    return undefined;
-  });
-  if (protocolLink) {
-    const link = protocolLink;
+    if (!started) return undefined;
+    const link = started.link;
     setArtifactPublisher((artifactId, bytes) => {
       void link.publishArtifact(artifactId, bytes);
     });
@@ -169,11 +170,28 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
         return false;
       }
     });
-  }
+    if (started.offerExpiresAt && !started.link.hasGroupKey()) {
+      const delay = Math.max(1_000, started.offerExpiresAt - Date.now() + 1_000);
+      const timer = setTimeout(() => {
+        if (started.link.hasGroupKey()) return;
+        const status = started.link.currentStatus();
+        if (status === "revoked" || status === "stopped") return;
+        started.link.stop();
+        void startAndSchedule().then((next) => {
+          protocolLink = next;
+        });
+      }, delay);
+      timer.unref?.();
+    }
+    return started.link;
+  };
+  protocolLink = await startAndSchedule();
   return { config, client, protocolLink, stop: makeStop(client, protocolLink) };
 }
 
-async function startProtocolLink(config: Config): Promise<RelayLink | undefined> {
+async function startProtocolLink(
+  config: Config,
+): Promise<{ link: RelayLink; offerExpiresAt?: number } | undefined> {
   if (!config.hostToken) return undefined;
   let current = config;
   let groupKey: Buffer | undefined;
@@ -186,6 +204,7 @@ async function startProtocolLink(config: Config): Promise<RelayLink | undefined>
   }
   let ephemeral: { privateKey: import("node:crypto").KeyObject; publicKeyBase64url: string } | undefined;
 
+  let offerExpiresAt: number | undefined;
   if (!groupKey) {
     const registration = await registerWithRelay({ relayUrl: current.relay });
     current = {
@@ -198,6 +217,7 @@ async function startProtocolLink(config: Config): Promise<RelayLink | undefined>
     const expiresAt = Number.isNaN(Date.parse(registration.expiresAt))
       ? Date.now() + 5 * 60_000
       : Date.parse(registration.expiresAt);
+    offerExpiresAt = expiresAt;
     setRelayOffer({
       relay: current.publicRelayUrl?.trim() || current.relay,
       code: registration.code,
@@ -238,7 +258,7 @@ async function startProtocolLink(config: Config): Promise<RelayLink | undefined>
     },
   });
   link.start();
-  return link;
+  return { link, ...(offerExpiresAt ? { offerExpiresAt } : {}) };
 }
 
 function makeStop(

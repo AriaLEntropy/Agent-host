@@ -125,6 +125,10 @@ export class RelayLink {
     return this.status;
   }
 
+  hasGroupKey(): boolean {
+    return this.groupKey !== undefined;
+  }
+
   start(): void {
     this.stopped = false;
     this.unsubscribe = this.options.subscribe?.(() => this.scheduleSnapshot());
