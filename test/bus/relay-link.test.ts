@@ -120,6 +120,7 @@ test("relay link opens the envelope, streams snapshots and acks commands", async
     `task:${agentId}:task1`,
   );
   assert.equal((task as any).title, "任务");
+  assert.equal((task as any).agentId, agentId);
 
   const command = {
     id: "c1",

@@ -24,7 +24,7 @@ export function sealSnapshot(
     agentId,
     online: Boolean(agent.online ?? true),
     lastSeenAt: String(agent.lastSeenAt ?? ""),
-    sealed: sealer.seal(agent, `agent:${agentId}`),
+    sealed: sealer.seal({ ...agent, agentId }, `agent:${agentId}`),
   }));
 
   const tasks = [...((domain.tasks as Array<Record<string, unknown>> | undefined) ?? [])]
@@ -36,13 +36,18 @@ export function sealSnapshot(
       id: String(task.id),
       agentId,
       updatedAt: String(task.updatedAt ?? ""),
-      sealed: sealer.seal(task, `task:${agentId}:${String(task.id)}`),
+      sealed: sealer.seal({ ...task, agentId }, `task:${agentId}:${String(task.id)}`),
     }));
 
   const projects = [
     {
       agentId,
-      sealed: sealer.seal(domain.projects ?? [], `projects:${agentId}`),
+      sealed: sealer.seal(
+        ((domain.projects as Array<Record<string, unknown>> | undefined) ?? []).map(
+          (project) => ({ ...project, agentId }),
+        ),
+        `projects:${agentId}`,
+      ),
     },
   ];
 
@@ -56,7 +61,10 @@ export function sealSnapshot(
     taskId: String(messages.taskId),
     agentId,
     fetchedAt: String(messages.fetchedAt ?? ""),
-    sealed: sealer.seal(messages, `messages:${agentId}:${String(messages.taskId)}`),
+    sealed: sealer.seal(
+      { ...messages, agentId },
+      `messages:${agentId}:${String(messages.taskId)}`,
+    ),
   }));
 
   return {
