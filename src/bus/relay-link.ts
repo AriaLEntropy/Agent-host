@@ -39,6 +39,7 @@ export type RelayLinkOptions = {
   onGroupKey?: (key: Buffer) => Promise<void> | void;
   onStatus?: (status: RelayLinkStatus) => void;
   onRevoked?: () => Promise<void> | void;
+  onUpgradeRequired?: () => void;
   /** 测试注入；默认连真实 ws */
   createSocket?: (
     url: string,
@@ -53,6 +54,7 @@ export class RelayLink {
   private ephemeral?: { privateKey: KeyObject; publicKeyBase64url: string };
   private pairId?: string;
   private retryMs = 1000;
+  private fixedRetryMs?: number;
   private retryTimer?: NodeJS.Timeout;
   private pingTimer?: NodeJS.Timeout;
   private snapshotTimer?: NodeJS.Timeout;
@@ -128,6 +130,21 @@ export class RelayLink {
       void this.handleFrame(data.toString());
     });
 
+    socket.on("unexpected-response", (_request, response) => {
+      const status = response.statusCode ?? 0;
+      if (status === 409) {
+        this.fixedRetryMs = 5000;
+        this.setStatus("waiting-claim");
+      } else if (status === 412) {
+        this.options.onUpgradeRequired?.();
+      } else if (status === 401) {
+        this.fixedRetryMs = undefined;
+        this.setStatus("revoked");
+        void this.options.onRevoked?.();
+      }
+      response.destroy();
+    });
+
     socket.on("close", (code) => {
       if (this.socket !== socket) return;
       this.socket = undefined;
@@ -145,7 +162,9 @@ export class RelayLink {
       }
       this.setStatus("backoff");
       if (this.options.reconnect === false) return;
-      const wait = this.retryMs * (0.5 + Math.random());
+      const fixed = this.fixedRetryMs;
+      this.fixedRetryMs = undefined;
+      const wait = fixed ?? this.retryMs * (0.5 + Math.random());
       this.retryMs = Math.min(this.retryMs * 2, 60_000);
       this.retryTimer = setTimeout(() => this.connect(), wait);
       this.retryTimer.unref?.();

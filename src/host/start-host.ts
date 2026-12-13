@@ -34,6 +34,7 @@ import {
   logPublic,
   shutdownLogging,
 } from "../platform/log.js";
+import { protectSecret, revealSecret } from "../platform/secret-store.js";
 import { pair } from "../tunnel/pairing.js";
 import { RelayClient } from "../tunnel/relay-client.js";
 import { PLUGIN_VERSION } from "../tunnel/version.js";
@@ -155,9 +156,14 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
 async function startProtocolLink(config: Config): Promise<RelayLink | undefined> {
   if (!config.hostToken) return undefined;
   let current = config;
-  let groupKey = current.protocolGroupKey
-    ? Buffer.from(current.protocolGroupKey, "base64")
-    : undefined;
+  let groupKey: Buffer | undefined;
+  if (current.protocolGroupKey) {
+    try {
+      groupKey = Buffer.from(await revealSecret(current.protocolGroupKey), "base64");
+    } catch {
+      groupKey = undefined;
+    }
+  }
   let ephemeral: { privateKey: import("node:crypto").KeyObject; publicKeyBase64url: string } | undefined;
 
   if (!groupKey) {
@@ -196,7 +202,8 @@ async function startProtocolLink(config: Config): Promise<RelayLink | undefined>
     acceptCommand,
     subscribe: (listener) => busStore.subscribe(listener),
     onGroupKey: async (key) => {
-      current = { ...current, protocolGroupKey: key.toString("base64") };
+      const stored = await protectSecret(key.toString("base64"));
+      current = { ...current, protocolGroupKey: stored };
       await saveConfig(current).catch(() => undefined);
       setRelayOffer(undefined);
     },
