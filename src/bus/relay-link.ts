@@ -94,6 +94,33 @@ export class RelayLink {
     }
   }
 
+  /** 手机经 Relay 上传的附件：取密文、用组密钥解出原始字节 */
+  async fetchUpload(artifactId: string): Promise<Buffer | undefined> {
+    if (!this.groupKey) return undefined;
+    try {
+      const response = await fetch(
+        `${this.options.relayUrl.replace(/\/+$/, "")}/agent/uploads/${artifactId}`,
+        {
+          headers: {
+            "x-protocol-version": HOST_PROTOCOL_VERSION,
+            "x-agent-id": this.options.agentId,
+            authorization: `Bearer ${this.options.agentToken}`,
+          },
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if (!response.ok) return undefined;
+      const text = await response.text();
+      const envelope = Buffer.from(text, "base64url");
+      return new Sealer(this.groupKey).openRaw(
+        envelope,
+        `artifact:${this.options.agentId}:${artifactId}`,
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
   currentStatus(): RelayLinkStatus {
     return this.status;
   }

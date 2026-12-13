@@ -121,7 +121,7 @@ export const MAX_ATTACHMENT_IMAGES = 4;
 // 对账基线）都会经过 upsertTask / removeTask，不需要在每个命令里散着调。
 installAcpSessionArchiveHooks();
 
-type AttachmentRef = { artifactId?: unknown };
+type AttachmentRef = { artifactId?: unknown; contentType?: unknown; title?: unknown };
 
 /** 解析后的附件：图片给 ACP 的 mimeType，文件额外带原文件名。 */
 type ResolvedAttachment = {
@@ -139,6 +139,18 @@ type ResolvedAttachment = {
  * 超过协议上限的也直接拒绝。`agentKind` 只用于诊断文案——某家连接器是否支持
  * 图片由连接器自己判断并报错，这里不做预判。
  */
+type RelayArtifactFetcher = (
+  artifactId: string,
+  contentType: string,
+  title?: string,
+) => Promise<boolean>;
+
+let relayArtifactFetcher: RelayArtifactFetcher | undefined;
+
+export function setRelayArtifactFetcher(fetcher: RelayArtifactFetcher | undefined): void {
+  relayArtifactFetcher = fetcher;
+}
+
 async function resolveAttachmentFiles(
   attachments: readonly unknown[],
   agentKind: string,
@@ -150,7 +162,16 @@ async function resolveAttachmentFiles(
   for (const item of attachments) {
     const attachment = item && typeof item === "object" ? (item as AttachmentRef) : {};
     const artifactId = typeof attachment.artifactId === "string" ? attachment.artifactId : "";
-    const found = await resolveAttachment(attachment);
+    let found = await resolveAttachment(attachment);
+    if (!found && artifactId && relayArtifactFetcher) {
+      const contentType = typeof attachment.contentType === "string"
+        ? attachment.contentType
+        : "application/octet-stream";
+      const title = typeof attachment.title === "string" ? attachment.title : undefined;
+      if (await relayArtifactFetcher(artifactId, contentType, title)) {
+        found = await resolveAttachment(attachment);
+      }
+    }
     if (!found) {
       throw new Error(
         `附件已过期或不存在：${artifactId || `(缺少 artifactId，来自 ${agentKind})`}`,

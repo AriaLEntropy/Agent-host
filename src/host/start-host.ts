@@ -4,7 +4,7 @@ import {
   stopArtifactMaintenance,
 } from "../bus/artifact-maintenance.js";
 import { acceptCommand, loadCommandLog, setCommandLogPath } from "../bus/commands.js";
-import { setArtifactPublisher } from "../bus/artifacts.js";
+import { putUpload, setArtifactPublisher } from "../bus/artifacts.js";
 import { loadBusState } from "../bus/persistence.js";
 import { busStore, hostPlatform } from "../bus/store.js";
 import { createEphemeralKeyPair } from "../bus/relay-crypto.js";
@@ -16,6 +16,7 @@ import {
   flushConnectorSettings,
   reconcileAcpSessionsNow,
   refreshAgents,
+  setRelayArtifactFetcher,
   startConnectorWatcher,
   startDedicatedConnectors,
   stopConnectorWatcher,
@@ -132,6 +133,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
       delete next.protocolGroupKey;
       protocolLink?.stop();
       setArtifactPublisher(undefined);
+      setRelayArtifactFetcher(undefined);
       setRelayOffer(undefined);
       void saveConfig(next)
         .catch(() => undefined)
@@ -156,6 +158,16 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
     const link = protocolLink;
     setArtifactPublisher((artifactId, bytes) => {
       void link.publishArtifact(artifactId, bytes);
+    });
+    setRelayArtifactFetcher(async (artifactId, contentType, title) => {
+      const bytes = await link.fetchUpload(artifactId);
+      if (!bytes) return false;
+      try {
+        await putUpload(artifactId, bytes, contentType, new Date(), title);
+        return true;
+      } catch {
+        return false;
+      }
     });
   }
   return { config, client, protocolLink, stop: makeStop(client, protocolLink) };
@@ -245,6 +257,7 @@ function makeStop(
       await shutdownLogging();
     } finally {
       setArtifactPublisher(undefined);
+      setRelayArtifactFetcher(undefined);
       protocolLink?.stop();
       client?.stop();
     }
