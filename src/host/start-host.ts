@@ -4,6 +4,7 @@ import {
   stopArtifactMaintenance,
 } from "../bus/artifact-maintenance.js";
 import { acceptCommand, loadCommandLog, setCommandLogPath } from "../bus/commands.js";
+import { setArtifactPublisher } from "../bus/artifacts.js";
 import { loadBusState } from "../bus/persistence.js";
 import { busStore, hostPlatform } from "../bus/store.js";
 import { createEphemeralKeyPair } from "../bus/relay-crypto.js";
@@ -130,6 +131,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
       delete next.protocolPairId;
       delete next.protocolGroupKey;
       protocolLink?.stop();
+      setArtifactPublisher(undefined);
       setRelayOffer(undefined);
       void saveConfig(next)
         .catch(() => undefined)
@@ -150,6 +152,12 @@ export async function startHost(options: StartHostOptions = {}): Promise<Started
     });
     return undefined;
   });
+  if (protocolLink) {
+    const link = protocolLink;
+    setArtifactPublisher((artifactId, bytes) => {
+      void link.publishArtifact(artifactId, bytes);
+    });
+  }
   return { config, client, protocolLink, stop: makeStop(client, protocolLink) };
 }
 
@@ -236,6 +244,7 @@ function makeStop(
       await busStore.flushPersistence();
       await shutdownLogging();
     } finally {
+      setArtifactPublisher(undefined);
       protocolLink?.stop();
       client?.stop();
     }

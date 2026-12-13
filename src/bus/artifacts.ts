@@ -256,6 +256,14 @@ async function removeArtifact(artifactId: string): Promise<void> {
  * 先写临时文件再 rename，避免读到半份内容；元数据最后落盘，读取方看到元数据时
  * 字节一定已经就位。`putUpload` 与 `putArtifact` 共用。
  */
+type ArtifactPublisher = (artifactId: string, bytes: Buffer) => void;
+
+let artifactPublisher: ArtifactPublisher | undefined;
+
+export function setArtifactPublisher(publisher: ArtifactPublisher | undefined): void {
+  artifactPublisher = publisher;
+}
+
 async function writeArtifact(
   artifactId: string,
   bytes: Buffer,
@@ -281,6 +289,7 @@ async function writeArtifact(
     await writeFile(tempMeta, JSON.stringify(record), { mode: 0o600 });
     await rename(tempData, dataPath(artifactId));
     await rename(tempMeta, metaPath(artifactId));
+    artifactPublisher?.(artifactId, bytes);
   } catch (error) {
     await Promise.allSettled([unlink(tempData), unlink(tempMeta)]);
     throw error;

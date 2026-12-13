@@ -68,6 +68,32 @@ export class RelayLink {
     this.ephemeral = options.ephemeral;
   }
 
+  /** 本地产物写入后同步一份密封字节到 Relay，供电脑离线时手机取用 */
+  async publishArtifact(artifactId: string, bytes: Buffer): Promise<void> {
+    if (!this.groupKey) return;
+    try {
+      const sealed = new Sealer(this.groupKey)
+        .sealRaw(bytes, `artifact:${this.options.agentId}:${artifactId}`)
+        .toString("base64url");
+      await fetch(
+        `${this.options.relayUrl.replace(/\/+$/, "")}/agent/artifacts/${artifactId}`,
+        {
+          method: "PUT",
+          headers: {
+            "x-protocol-version": HOST_PROTOCOL_VERSION,
+            "x-agent-id": this.options.agentId,
+            authorization: `Bearer ${this.options.agentToken}`,
+            "content-type": "application/octet-stream",
+          },
+          body: sealed,
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+    } catch {
+      // 产物同步失败不阻断本地读写；下次写入会重试
+    }
+  }
+
   currentStatus(): RelayLinkStatus {
     return this.status;
   }
