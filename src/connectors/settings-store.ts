@@ -210,6 +210,7 @@ export class ConnectorSettings {
   private state: ConnectorSettingsState;
   private timer: NodeJS.Timeout | undefined;
   private chain: Promise<boolean> = Promise.resolve(true);
+  private dirty = false;
   private saveFailureLogged = false;
 
   private constructor(
@@ -311,16 +312,20 @@ export class ConnectorSettings {
     return copyState(this.state);
   }
 
-  /** 立即落盘并等待完成；会取消尚未触发的 debounce。 */
+  /** 立即落盘并等待完成；会取消尚未触发的 debounce。没有新改动时不重复写。 */
   async flush(): Promise<boolean> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
     }
+    // 已经落盘且没有新改动时直接等既有写入完成：resetRuntime 会补一次
+    // flush，如果这里再写一份旧快照，它可能晚于新实例的写入落盘而覆盖新值。
+    if (!this.dirty) return this.chain;
     return this.persist();
   }
 
   private scheduleSave() {
+    this.dirty = true;
     if (this.timer) clearTimeout(this.timer);
     if (this.debounceMs <= 0) {
       this.timer = undefined;
@@ -338,9 +343,12 @@ export class ConnectorSettings {
 
   private persist(): Promise<boolean> {
     const snapshot = this.snapshot();
+    this.dirty = false;
     this.chain = this.chain.then(async () => {
       const ok = await saveConnectorSettings(snapshot, this.path);
       if (!ok) {
+        // 内存里的改动还没落盘；下次 flush 重试最新状态，别让 dirty 挡住它。
+        this.dirty = true;
         if (!this.saveFailureLogged) {
           this.saveFailureLogged = true;
           this.logger("connector settings: could not be saved; keeping changes in memory");

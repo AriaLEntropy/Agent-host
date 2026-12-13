@@ -154,6 +154,26 @@ describe("connector settings store", { concurrency: false }, () => {
     assert.deepEqual(state.connectors, [{ kind: "codex", enabled: false }]);
   });
 
+  test("flush leaves a clean instance alone instead of rewriting the file", async () => {
+    const directory = await tempDir("settings-flush-clean");
+    const path = join(directory, "connector-settings.json");
+    const settings = await ConnectorSettings.load({ path, debounceMs: 0 });
+    settings.setEnabled("codex", undefined, false);
+    await settings.flush();
+    // resetRuntime 之后新实例可能先写入更新的内容；旧实例的补 flush 不能覆盖它
+    assert.equal(
+      await saveConnectorSettings(
+        { version: 1, autoApprove: [], connectors: [{ kind: "codex", enabled: true }] },
+        path,
+      ),
+      true,
+    );
+    await settings.flush();
+    assert.deepEqual((await loadConnectorSettings(path)).connectors, [
+      { kind: "codex", enabled: true },
+    ]);
+  });
+
   test("a scheduled write fires after the debounce window", async () => {
     const directory = await tempDir("settings-timer");
     const path = join(directory, "connector-settings.json");
