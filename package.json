@@ -36,6 +36,7 @@
     "smoke:admin": "tsx scripts/admin-smoke.ts",
     "smoke:m0-e2e": "tsx scripts/m0-e2e.ts",
     "e2e:smoke": "tsx scripts/e2e-smoke.ts",
+    "e2e:artifacts": "tsx scripts/protocol-artifact-e2e.ts",
     "e2e:host": "tsx scripts/e2e-host.ts",
     "smoke:m1-pairing": "tsx scripts/m1-pairing.ts",
     "smoke:m1-tunnel": "tsx scripts/m1-tunnel.ts",

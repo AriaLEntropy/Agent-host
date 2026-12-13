@@ -43,6 +43,9 @@ jobs:
       - name: Protocol e2e
         run: npm run e2e:smoke
 
+      - name: Artifact channel e2e
+        run: npm run e2e:artifacts
+
       # 多手机依赖 relay 的 /pair/device-session；relay 分支还没带这个端点时先跳过，
       # 端点合入后同一条 job 会自动开始跑，不需要再改 workflow。
       - name: Multi-phone e2e
