@@ -1,0 +1,45 @@
+{
+  "messages": [
+    {
+      "id": "msg-1",
+      "role": "user",
+      "timestamp": "2026-12-12T03:00:01.000Z",
+      "content": [{ "type": "text", "text": "帮我看看这个报错" }],
+      "__openclaw": { "id": "msg-1", "seq": 1 }
+    },
+    {
+      "id": "msg-2",
+      "role": "assistant",
+      "timestamp": "2026-12-12T03:00:02.000Z",
+      "content": [
+        { "type": "text", "text": "先跑一下测试" },
+        { "type": "toolCall", "name": "exec", "input": { "command": "npm test" } }
+      ],
+      "__openclaw": { "id": "msg-2", "seq": 2 }
+    },
+    {
+      "id": "msg-3",
+      "role": "toolResult",
+      "timestamp": "2026-12-12T03:00:09.000Z",
+      "content": "1 failing",
+      "__openclaw": { "id": "msg-3", "seq": 3 }
+    },
+    {
+      "id": "msg-4",
+      "role": "assistant",
+      "timestamp": "2026-12-12T03:00:10.000Z",
+      "content": [{ "type": "text", "text": "修好了，重跑通过" }],
+      "__openclaw": { "id": "msg-4", "seq": 4 }
+    },
+    {
+      "role": "system",
+      "timestamp": "2026-12-12T03:00:11.000Z",
+      "__openclaw": { "kind": "compaction", "seq": 5 }
+    }
+  ],
+  "sessionInfo": {
+    "sessionKey": "agent:main:demo",
+    "hasActiveRun": false,
+    "activeRunIds": []
+  }
+}

@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"pi-demo-001","timestamp":"2026-12-12T03:00:00.000Z","cwd":"/home/demo/project"}
+{"type":"session_info","id":"e0","parentId":null,"timestamp":"2026-12-12T03:00:01.000Z","name":"演示会话"}
+{"type":"message","id":"e1","parentId":"e0","timestamp":"2026-12-12T03:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"构建挂了，帮我看看"}],"timestamp":"2026-12-12T03:00:02.000Z"}}
+{"type":"message","id":"e2","parentId":"e1","timestamp":"2026-12-12T03:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"先跑一遍测试"},{"type":"toolCall","name":"bash","arguments":{"command":"npm test"}}],"stopReason":"toolUse","timestamp":"2026-12-12T03:00:03.000Z"}}
+{"type":"message","id":"e3","parentId":"e2","timestamp":"2026-12-12T03:00:10.000Z","message":{"role":"toolResult","content":[{"type":"text","text":"1 failing"}],"timestamp":"2026-12-12T03:00:10.000Z"}}
+{"type":"label","id":"e4","parentId":"e3","timestamp":"2026-12-12T03:00:11.000Z","label":"build"}
+{"type":"message","id":"e5","parentId":"e4","timestamp":"2026-12-12T03:00:12.000Z","message":{"role":"assistant","content":[{"type":"text","text":"修好了，重跑通过"}],"stopReason":"stop","timestamp":"2026-12-12T03:00:12.000Z"}}
