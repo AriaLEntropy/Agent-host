@@ -89,6 +89,64 @@ describe("upstream contract fixtures", { concurrency: false }, () => {
     }
   });
 
+  test("hermes state.db stays readable while a writer holds an open WAL transaction", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "upstream-hermes-wal-"));
+    try {
+      const databasePath = join(directory, "state.db");
+      const setup = new DatabaseSync(databasePath);
+      setup.exec(await readFile(join(UPSTREAM, "hermes", "v1.0.3", "state.sql"), "utf8"));
+      setup.exec("PRAGMA journal_mode=WAL");
+      setup.close();
+
+      // 模拟 Hermes 正在写：写事务没提交，读者应看到提交前的完整快照，而不是 busy 或半截数据。
+      const writer = new DatabaseSync(databasePath);
+      writer.exec("BEGIN IMMEDIATE");
+      writer
+        .prepare(
+          "INSERT INTO messages (session_id, role, content, timestamp, finish_reason) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run("s-done", "assistant", "未提交的内容", 1797045061, "stop");
+
+      const reader = new HermesStateReader({ databasePath, now: () => FIXTURE_NOW });
+      const tasks = reader.readSnapshot("hermes").tasks;
+      assert.deepEqual(
+        tasks.map((task) => task.id),
+        ["hermes:s-done", "hermes:s-failed"],
+      );
+      assert.equal(tasks[0].lastMessage, "已修复并重跑通过");
+
+      writer.exec("ROLLBACK");
+      writer.close();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("pi legacy v1 session without id/parentId still renders linearly", async () => {
+    const agentDirectory = join(UPSTREAM, "pi", "v1.0-legacy", "agent");
+    const parsed = PiSessionFile.parse(
+      await readFile(
+        join(agentDirectory, "sessions", "demo-project", "20261212T040000_pi-legacy-001.jsonl"),
+      ),
+    );
+    assert.ok(parsed, "legacy header should parse");
+    assert.equal(parsed.header.id, "pi-legacy-001");
+
+    const summary = parsed.summary();
+    assert.equal(summary.title, "旧格式：先问一句");
+    assert.equal(summary.tail, "completed");
+    assert.equal(summary.lastAssistantText, "旧格式：答一句");
+
+    const { entries } = await new PiMessageReader({ paths: { agentDirectory } }).entries(
+      "pi:pi-legacy-001",
+      20,
+    );
+    assert.deepEqual(
+      entries.map((entry) => entry.message.role),
+      ["user", "agent"],
+    );
+  });
+
   test("openclaw v2026.12.10 chat.history payload maps like the live gateway", async () => {
     const payload = JSON.parse(
       await readFile(join(UPSTREAM, "openclaw", "v2026.12.10", "chat-history.json"), "utf8"),

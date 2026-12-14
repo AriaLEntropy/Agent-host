@@ -1,0 +1,3 @@
+{"type":"session","id":"pi-legacy-001","timestamp":"2026-12-12T04:00:00.000Z","cwd":"/home/demo/legacy"}
+{"type":"message","timestamp":"2026-12-12T04:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"旧格式：先问一句"}],"timestamp":"2026-12-12T04:00:02.000Z"}}
+{"type":"message","timestamp":"2026-12-12T04:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"旧格式：答一句"}],"stopReason":"stop","timestamp":"2026-12-12T04:00:03.000Z"}}

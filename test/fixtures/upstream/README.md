@@ -26,8 +26,14 @@ Format sources (read-only references, not copied verbatim):
 - pi: `packages/coding-agent/src/core/session-manager.ts` (session JSONL v3),
   `packages/coding-agent/src/cli/args.ts` (`--mode json`, `--session`),
   `packages/coding-agent/src/core/agent-session.ts` (`agent_settled`).
+  `v1.0-legacy/` keeps the pre-v3 shape (header without `version`, entries
+  without `id`/`parentId`); pi rewrites such files to v3 the first time it
+  opens them, and our read-only reader must still render them linearly.
 - hermes: `persistence/sqlite/_schema_ddl.py` (`sessions` / `messages`),
   `hermes_cli/stream_json.py` (`system/init` → `text` → `result`),
   `hermes_cli/_parser.py` (`chat -q --format stream-json --in --resume`).
+  The contract test also opens the fixture under an active WAL writer
+  transaction: Hermes writes through WAL, and our read-only snapshot must
+  stay available and committed-only while that transaction is open.
 - openclaw: `docs/gateway/protocol/` (v4 handshake, `chat.history`,
   session control), `~/.openclaw/openclaw.json` (JSON5 config).
