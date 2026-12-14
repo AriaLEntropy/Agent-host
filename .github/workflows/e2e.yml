@@ -43,8 +43,34 @@ jobs:
       - name: Protocol e2e
         run: npm run e2e:smoke
 
+      # 协议 3.x 的 relay 端点（/agent/register、产物）还在 feat 分支上，
+      # 默认分支只有旧隧道端点；所以产物 e2e 单独检出这一份。
+      # 分支合入默认分支或被删掉时，下面的判断会让它退回默认检出或跳过，不红 CI。
+      - name: Checkout protocol relay
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: AriaLEntropy/dsh-scan-remote
+          ref: feat/pair-wait-client
+          path: dsh-scan-remote-protocol
+
+      - name: Install and build protocol relay
+        if: hashFiles('dsh-scan-remote-protocol/relay/src/server.ts') != ''
+        working-directory: dsh-scan-remote-protocol/relay
+        run: |
+          npm ci
+          npm run build
+
       - name: Artifact channel e2e
-        run: npm run e2e:artifacts
+        run: |
+          if grep -q "agent/register" dsh-scan-remote-protocol/relay/src/server.ts 2>/dev/null; then
+            export AGENT_HOST_RELAY_DIR="$PWD/dsh-scan-remote-protocol/relay"
+          fi
+          if grep -q "agent/register" "$AGENT_HOST_RELAY_DIR/src/server.ts"; then
+            npm run e2e:artifacts
+          else
+            echo "relay checkout has no /agent/register yet; skipping artifact e2e"
+          fi
 
       # 多手机依赖 relay 的 /pair/device-session；relay 分支还没带这个端点时先跳过，
       # 端点合入后同一条 job 会自动开始跑，不需要再改 workflow。
